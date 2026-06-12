@@ -1,46 +1,68 @@
 import { input } from "@inquirer/prompts";
 import { client, DEFAULT_MODEL } from "./lib/openai.js";
-import { initMessage, addMessage, getMessages } from "./db/messages.js";
+import { toOpenAITool } from "./utils/func_tools.js";
 import { spinner } from "./utils/spinner.js";
+import * as allTools from "./tools/index.js";
 
+const toolList = Object.values(allTools);
+const tools = toolList.map(toOpenAITool);
+const AVAILABLE_TOOLS = Object.fromEntries(toolList.map((t) => [t.name, t.fn]));
 
-await initMessage(
-  `你是一名單位換算計算達人，專門協助使用者進行各種單位的轉換。你熟悉的單位包括：
-- 溫度：攝氏 (Celsius)、華氏 (Fahrenheit)
-- 長度：公里 (km)、英里 (mile)
-- 重量：公斤 (kg)、磅 (lb)
-   `
-);
+const messages = [];
+
 
 try {
-  while (true) {
-    const userQuestion = (
-      await input({ message: "請輸入你的問題：" })
-    ).trim();
+    while (true) {
 
-    if (userQuestion === "") continue;
-    if (userQuestion.toLowerCase() === "exit") {
-      console.log("再會~");
-      break;
+      const userQuestion = (
+          await input({ message: "請輸入你的問題：" })
+        ).trim();
+
+        if (userQuestion === "") continue;
+        if (userQuestion.toLowerCase() === "exit") {
+          console.log("再會~");
+          break;
+        }
+
+      messages.push({ role: "user", content: userQuestion });
+
+      const spin = spinner("思考中...").start();
+
+      const response = await client.chat.completions.create({
+        model: DEFAULT_MODEL,
+        messages,
+        tools,
+        tool_choice: "auto",
+      });
+
+      
+      spin.stop();
+      const message = response.choices[0].message;
+      messages.push(message);
+
+      if (!message.tool_calls || message.tool_calls.length === 0) {
+        console.log(message.content);
+        break;
+      }
+
+      for (const toolCall of message.tool_calls) {
+        const fnName = toolCall.function.name;
+        const args = JSON.parse(toolCall.function.arguments);
+        console.log(`\n[呼叫 tool] ${fnName}(${JSON.stringify(args)})`);
+
+        const fn = AVAILABLE_TOOLS[fnName];
+        const result = await fn(args);
+
+        console.log(`[tool 回傳] ${(result)}\n`);
+
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: JSON.stringify(result),
+        });
+      }
     }
-
-    const spin = spinner("思考中...").start();
-
-    await addMessage(userQuestion);
-
-    const response = await client.chat.completions.create({
-      model: "gpt-5-mini",
-      messages: getMessages(),
-    });
-
-    spin.stop();
-
-    const content = response.choices[0].message.content;
-    console.log(content);
-
-    await addMessage(content, "assistant");
-  }
-} catch (err) {
+  } catch (err) {
   if (err.name === "ExitPromptError") {
     console.log("\n再會~");
   } else {

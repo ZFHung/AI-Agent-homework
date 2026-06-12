@@ -1,32 +1,7 @@
+import { z } from "zod";
+import { defineTool } from "../utils/func_tools.js";
 
-
-export const CaculateTool = {
-  type: "function",
-  function: {
-    name: "Convert_unit",
-    description: "進行單位換算",
-    parameters: {
-      type: "object",
-      properties: {
-        value: {
-          type: "int",
-          description: "數字",
-        },
-        from_unit: {
-          type: "string",
-          description: "原始單位包含（攝氏Celsius、華氏Fahrenheit、公里km、英里mile、公斤kg、磅lb）",
-        },
-        to_unit: {
-          type: "string",
-          description: "目標單位包含（攝氏Celsius、華氏Fahrenheit、公里km、英里mile、公斤kg、磅lb）",
-        },
-      },
-      required: ["value", "from_unit", "to_unit"],
-    },
-  },
-};
-
-export async function convertUnit({ value, from_unit, to_unit }) {
+async function convertUnit({ value, from_unit, to_unit }) {
     const from = from_unit.toLowerCase();
   const to = to_unit.toLowerCase();
 
@@ -56,4 +31,15 @@ export async function convertUnit({ value, from_unit, to_unit }) {
         throw new Error(`不支援從 ${from_unit} 轉換至 ${to_unit} 的單位組合。`);
     }
 }
+
+export const CaculateTool = defineTool({
+  name: "Convert_unit",
+  description: "進行單位換算",
+  fn: convertUnit,
+  parameters: z.object({
+    value: z.number().int().describe("數字"),
+    from_unit: z.enum(["Celsius", "Fahrenheit", "km", "mile", "kg", "lb"]).describe("原始單位"),
+    to_unit: z.enum(["Celsius", "Fahrenheit", "km", "mile", "kg", "lb"]).describe("目標單位"),
+  }),
+});
 
